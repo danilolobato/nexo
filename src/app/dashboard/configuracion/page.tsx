@@ -5,6 +5,10 @@ import {
   type EditableOrganization,
 } from "@/components/dashboard/brand-settings";
 
+export const metadata = {
+  title: "Configuración y horarios",
+};
+
 async function SettingsLoader() {
   const orgs = await db.organization.findMany({
     orderBy: { createdAt: "asc" },

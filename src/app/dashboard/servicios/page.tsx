@@ -2,6 +2,10 @@ import { Suspense } from "react";
 import { db } from "@/lib/db";
 import { ServicesManager } from "@/components/dashboard/services-manager";
 
+export const metadata = {
+  title: "Servicios y precios",
+};
+
 async function ServicesLoader() {
   const orgs = await db.organization.findMany({
     orderBy: { createdAt: "asc" },

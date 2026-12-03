@@ -5,6 +5,10 @@ import {
   type DashboardOrganization,
 } from "@/components/dashboard/agenda-board";
 
+export const metadata = {
+  title: "Agenda y turnos",
+};
+
 async function AgendaLoader() {
   const orgs = await db.organization.findMany({
     orderBy: { createdAt: "asc" },
