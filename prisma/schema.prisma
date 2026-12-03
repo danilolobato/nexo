@@ -1,0 +1,100 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum BusinessCategory {
+  BARBER
+  CLINIC
+  AGENCY
+  OTHER
+}
+
+enum BookingStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+model Organization {
+  id             String           @id @default(cuid())
+  name           String
+  slug           String           @unique
+  tagline        String?
+  category       BusinessCategory @default(BARBER)
+  brandColor     String           @default("#2563EB")
+  ownerId        String           @unique
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  services       Service[]
+  availabilities Availability[]
+  blockedSlots   BlockedSlot[]
+  bookings       Booking[]
+}
+
+model Service {
+  id              String       @id @default(cuid())
+  organizationId  String
+  organization    Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  name            String
+  description     String?
+  durationMinutes Int
+  price           Int
+  isActive        Boolean      @default(true)
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  bookings        Booking[]
+
+  @@index([organizationId])
+}
+
+model Availability {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  dayOfWeek      Int          // 0 = Domingo, 1 = Lunes ... 6 = Sábado
+  startTime      String       // Formato "09:00"
+  endTime        String       // Formato "19:00"
+  isActive       Boolean      @default(true)
+
+  @@unique([organizationId, dayOfWeek])
+}
+
+model BlockedSlot {
+  id             String       @id @default(cuid())
+  organizationId String
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  date           DateTime     @db.Date
+  startTime      String?      // Null = día completo bloqueado
+  endTime        String?
+  reason         String?
+
+  @@index([organizationId, date])
+}
+
+model Booking {
+  id             String        @id @default(cuid())
+  organizationId String
+  organization   Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  serviceId      String
+  service        Service       @relation(fields: [serviceId], references: [id])
+  clientName     String
+  clientPhone    String
+  clientEmail    String?
+  date           DateTime      @db.Date
+  startTime      String        // Formato "10:30"
+  endTime        String        // Formato "11:15"
+  status         BookingStatus @default(CONFIRMED)
+  notes          String?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@index([organizationId, date])
+}
