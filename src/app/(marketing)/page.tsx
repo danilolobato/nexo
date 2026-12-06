@@ -1,18 +1,19 @@
 import { Suspense } from "react";
 import Link from "next/link";
+import { connection } from "next/server";
 import { ArrowRight, CalendarCheck2, Layers, SlidersHorizontal } from "lucide-react";
 import { db } from "@/lib/db";
-import { getAvailableSlots } from "@/lib/availability";
+import { getNextSlots } from "@/lib/availability";
 import { todayInTimeZone } from "@/lib/utils";
 import {
   InteractivePlayground,
   type DemoOrganization,
 } from "@/components/landing/interactive-playground";
 
-// La fecha de "hoy" se calcula en cada visita, no una sola vez en el deploy
-export const dynamic = "force-dynamic";
-
 async function PlaygroundLoader() {
+  // Marca este bloque como dependiente de cada visita
+  await connection();
+
   const organizations = await db.organization.findMany({
     include: {
       services: {
@@ -29,13 +30,13 @@ async function PlaygroundLoader() {
   const demoOrgs: DemoOrganization[] = await Promise.all(
     organizations.map(async (org) => {
       const firstService = org.services[0];
-      const initialSlots = firstService
-        ? await getAvailableSlots({
+      // Primer día con horarios libres (hoy si todavía hay, si no el siguiente)
+      const next = firstService
+        ? await getNextSlots({
             organizationId: org.id,
-            dateStr: todayStr,
             serviceDurationMinutes: firstService.durationMinutes,
           })
-        : [];
+        : { dateStr: todayStr, slots: [] };
 
       return {
         id: org.id,
@@ -45,17 +46,13 @@ async function PlaygroundLoader() {
         category: org.category,
         brandColor: org.brandColor,
         services: org.services,
-        initialSlots,
+        initialSlots: next.slots,
+        initialDateStr: next.dateStr,
       };
     })
   );
 
-  return (
-    <InteractivePlayground
-      organizations={demoOrgs}
-      defaultDateStr={todayStr}
-    />
-  );
+  return <InteractivePlayground organizations={demoOrgs} todayStr={todayStr} />;
 }
 
 function PlaygroundSkeleton() {

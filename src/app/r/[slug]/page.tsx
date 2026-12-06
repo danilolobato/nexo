@@ -1,9 +1,10 @@
-
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { db } from "@/lib/db";
-import { getAvailableSlots } from "@/lib/availability";
+import { getNextSlots } from "@/lib/availability";
+import { todayInTimeZone } from "@/lib/utils";
 import { BookingFlow } from "@/components/booking/booking-flow";
 
 export async function generateMetadata({
@@ -36,6 +37,9 @@ async function BookingLoader({
 }: {
   params: Promise<{ slug: string }>;
 }) {
+  // Este bloque depende de cada visita: la fecha de "hoy" no se congela en el deploy
+  await connection();
+
   const { slug } = await params;
 
   const organization = await db.organization.findUnique({
@@ -52,22 +56,21 @@ async function BookingLoader({
     notFound();
   }
 
-  const todayStr = new Date().toISOString().split("T")[0];
   const firstService = organization.services[0];
 
-  const initialSlots = firstService
-    ? await getAvailableSlots({
+  // Primer día con horarios libres (hoy si todavía hay, si no el siguiente)
+  const next = firstService
+    ? await getNextSlots({
         organizationId: organization.id,
-        dateStr: todayStr,
         serviceDurationMinutes: firstService.durationMinutes,
       })
-    : [];
+    : { dateStr: todayInTimeZone(), slots: [] };
 
   return (
     <BookingFlow
       organization={organization}
-      initialDateStr={todayStr}
-      initialSlots={initialSlots}
+      initialDateStr={next.dateStr}
+      initialSlots={next.slots}
     />
   );
 }

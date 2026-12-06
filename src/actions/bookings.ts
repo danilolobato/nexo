@@ -3,18 +3,47 @@
 import { revalidatePath } from "next/cache";
 import { BookingStatus } from "@prisma/client";
 import { db } from "@/lib/db";
-import { getAvailableSlots } from "@/lib/availability";
-import { minutesToTime, timeToMinutes } from "@/lib/utils";
+import { getAvailableSlots, getNextSlots } from "@/lib/availability";
+import {
+  currentMinutesInTimeZone,
+  minutesToTime,
+  timeToMinutes,
+  todayInTimeZone,
+} from "@/lib/utils";
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+const isValidDate = (dateStr: string) =>
+  DATE_RE.test(dateStr) &&
+  !Number.isNaN(new Date(`${dateStr}T00:00:00.000Z`).getTime());
 
 export async function fetchAvailableSlotsAction(
   organizationId: string,
   dateStr: string,
   serviceDurationMinutes: number
 ) {
+  if (!isValidDate(dateStr)) return [];
+
   return getAvailableSlots({
     organizationId,
     dateStr,
     serviceDurationMinutes,
+  });
+}
+
+export async function fetchNextSlotsAction(
+  organizationId: string,
+  serviceDurationMinutes: number,
+  fromDateStr?: string
+) {
+  const from =
+    fromDateStr && isValidDate(fromDateStr) ? fromDateStr : undefined;
+
+  return getNextSlots({
+    organizationId,
+    serviceDurationMinutes,
+    fromDateStr: from,
   });
 }
 
@@ -45,11 +74,31 @@ export async function createBookingAction(input: {
     return { error: "Por favor completá tu nombre y teléfono." };
   }
 
+  if (!isValidDate(dateStr) || !TIME_RE.test(startTime)) {
+    return { error: "La fecha o el horario no son válidos." };
+  }
+
+  // Fechas y horarios pasados, según la hora de Argentina
+  const today = todayInTimeZone();
+  if (dateStr < today) {
+    return { error: "No se pueden reservar turnos en fechas pasadas." };
+  }
+  if (
+    dateStr === today &&
+    timeToMinutes(startTime) <= currentMinutesInTimeZone()
+  ) {
+    return { error: "Ese horario ya pasó. Elegí uno más tarde." };
+  }
+
   const service = await db.service.findUnique({
     where: { id: serviceId },
   });
 
-  if (!service || !service.isActive) {
+  if (
+    !service ||
+    !service.isActive ||
+    service.organizationId !== organizationId
+  ) {
     return { error: "El servicio seleccionado no está disponible." };
   }
 

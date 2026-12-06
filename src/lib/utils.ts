@@ -49,3 +49,10 @@ export function currentMinutesInTimeZone(timeZone: string = APP_TIME_ZONE): numb
   const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
   return hour * 60 + minute;
 }
+
+// Suma días a una fecha "YYYY-MM-DD" sin que influya la zona horaria
+export function addDaysToDateStr(dateStr: string, days: number): string {
+  const d = new Date(`${dateStr}T00:00:00.000Z`);
+  d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}

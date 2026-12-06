@@ -14,10 +14,10 @@ import {
   User,
   Phone,
 } from "lucide-react";
-import { formatCurrency } from "@/lib/utils";
+import { addDaysToDateStr, formatCurrency } from "@/lib/utils";
 import {
   createBookingAction,
-  fetchAvailableSlotsAction,
+  fetchNextSlotsAction,
 } from "@/actions/bookings";
 import type { TimeSlot } from "@/lib/availability";
 
@@ -38,14 +38,27 @@ export interface DemoOrganization {
   brandColor: string;
   services: ServiceItem[];
   initialSlots: TimeSlot[];
+  initialDateStr: string;
+}
+
+// "hoy", "mañana" o el día completo (ej. "lunes, 7 de diciembre")
+function dayLabel(dateStr: string, todayStr: string): string {
+  if (dateStr === todayStr) return "hoy";
+  if (dateStr === addDaysToDateStr(todayStr, 1)) return "mañana";
+  return new Intl.DateTimeFormat("es-AR", {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(`${dateStr}T00:00:00.000Z`));
 }
 
 export function InteractivePlayground({
   organizations,
-  defaultDateStr,
+  todayStr,
 }: {
   organizations: DemoOrganization[];
-  defaultDateStr: string;
+  todayStr: string;
 }) {
   const [activeIndex, setActiveIndex] = useState(0);
   const activeOrg = organizations[activeIndex];
@@ -53,6 +66,7 @@ export function InteractivePlayground({
   const [selectedServiceId, setSelectedServiceId] = useState(
     activeOrg?.services[0]?.id ?? ""
   );
+  const [dateStr, setDateStr] = useState(activeOrg?.initialDateStr ?? todayStr);
   const [slots, setSlots] = useState<TimeSlot[]>(
     activeOrg?.initialSlots ?? []
   );
@@ -69,6 +83,13 @@ export function InteractivePlayground({
     activeOrg.services.find((s) => s.id === selectedServiceId) ??
     activeOrg.services[0];
 
+  // Pide el primer día con horarios libres, empezando desde "from"
+  const loadNext = async (orgId: string, duration: number, from?: string) => {
+    const next = await fetchNextSlotsAction(orgId, duration, from);
+    setDateStr(next.dateStr);
+    setSlots(next.slots);
+  };
+
   const handleSwitchOrg = (index: number) => {
     if (index === activeIndex) return;
     const nextOrg = organizations[index];
@@ -76,17 +97,15 @@ export function InteractivePlayground({
     setBookedSuccess(false);
     setFeedbackError(null);
     setSelectedTime("");
+    // Se muestra enseguida lo que ya viene del servidor y después se refresca
+    setDateStr(nextOrg.initialDateStr);
+    setSlots(nextOrg.initialSlots);
     const firstService = nextOrg.services[0];
     setSelectedServiceId(firstService?.id ?? "");
 
     if (firstService) {
       startTransition(async () => {
-        const updatedSlots = await fetchAvailableSlotsAction(
-          nextOrg.id,
-          defaultDateStr,
-          firstService.durationMinutes
-        );
-        setSlots(updatedSlots);
+        await loadNext(nextOrg.id, firstService.durationMinutes);
       });
     }
   };
@@ -98,12 +117,7 @@ export function InteractivePlayground({
     setFeedbackError(null);
 
     startTransition(async () => {
-      const updatedSlots = await fetchAvailableSlotsAction(
-        activeOrg.id,
-        defaultDateStr,
-        service.durationMinutes
-      );
-      setSlots(updatedSlots);
+      await loadNext(activeOrg.id, service.durationMinutes);
     });
   };
 
@@ -117,24 +131,24 @@ export function InteractivePlayground({
         organizationId: activeOrg.id,
         slug: activeOrg.slug,
         serviceId: selectedService.id,
-        dateStr: defaultDateStr,
+        dateStr,
         startTime: selectedTime,
         clientName,
         clientPhone,
         notes: "Reserva creada desde el simulador interactivo",
       });
 
+      // En ambos casos se vuelve a pedir la lista real, desde el día actual:
+      // si ese día se quedó sin lugar, pasa solo al siguiente
       if (res.error) {
         setFeedbackError(res.error);
+        setSelectedTime("");
+        await loadNext(activeOrg.id, selectedService.durationMinutes, dateStr);
         return;
       }
 
-      const refreshed = await fetchAvailableSlotsAction(
-        activeOrg.id,
-        defaultDateStr,
-        selectedService.durationMinutes
-      );
-      setSlots(refreshed);
+      await loadNext(activeOrg.id, selectedService.durationMinutes, dateStr);
+      setSelectedTime("");
       setBookedSuccess(true);
       setClientName("");
       setClientPhone("");
@@ -288,15 +302,30 @@ export function InteractivePlayground({
             {/* Columna derecha: Horarios reales y confirmación rápida */}
             <div className="lg:col-span-6 p-6 sm:p-8 bg-neutral-50/40 flex flex-col justify-between">
               <div>
-                <div className="flex items-center justify-between mb-3">
+                <div className="flex items-center justify-between gap-3 mb-3">
                   <p className="text-xs font-semibold uppercase tracking-wider text-neutral-400">
-                    2. Horarios disponibles hoy ({defaultDateStr})
+                    2. Horarios disponibles ({dayLabel(dateStr, todayStr)})
                   </p>
-                  <span className="inline-flex items-center gap-1 text-xs text-neutral-500">
+                  <span className="inline-flex items-center gap-1 text-xs text-neutral-500 shrink-0">
                     <Calendar className="w-3.5 h-3.5" />
                     Tiempo real
                   </span>
                 </div>
+
+                {/* Aviso cuando hoy no hay lugar y se muestra otro día */}
+                {dateStr !== todayStr && slots.length > 0 && (
+                  <p className="mb-3 rounded-xl border border-neutral-200/80 bg-white px-3 py-2 text-xs text-neutral-500">
+                    Hoy no hay turnos disponibles. Te mostramos el próximo día
+                    con lugar.
+                  </p>
+                )}
+
+                {slots.length === 0 && !isPending && (
+                  <p className="rounded-2xl border border-dashed border-neutral-200 bg-white px-4 py-6 text-center text-xs text-neutral-500">
+                    No hay horarios disponibles en los próximos 14 días. Probá
+                    con otro servicio.
+                  </p>
+                )}
 
                 <div
                   className={`grid grid-cols-3 sm:grid-cols-4 gap-2 transition-opacity ${
@@ -313,6 +342,7 @@ export function InteractivePlayground({
                         onClick={() => {
                           setSelectedTime(slot.startTime);
                           setBookedSuccess(false);
+                          setFeedbackError(null);
                         }}
                         className={`py-2.5 px-3 rounded-xl text-xs font-medium tabular-nums border transition-all ${
                           !slot.available
@@ -391,7 +421,9 @@ export function InteractivePlayground({
                     </div>
 
                     {feedbackError && (
-                      <p className="text-xs text-red-600">{feedbackError}</p>
+                      <p className="text-xs text-red-600" role="alert">
+                        {feedbackError}
+                      </p>
                     )}
 
                     <button

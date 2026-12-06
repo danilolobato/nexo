@@ -17,7 +17,7 @@ import {
   Plus,
 } from "lucide-react";
 import type { BookingStatus } from "@prisma/client";
-import { formatCurrency } from "@/lib/utils";
+import { formatCurrency, todayInTimeZone } from "@/lib/utils";
 import {
   createBookingAction,
   fetchAvailableSlotsAction,
@@ -95,9 +95,8 @@ export function AgendaBoard({
   // Estados del modal de nuevo turno manual
   const [createOpen, setCreateOpen] = useState(false);
   const [newServiceId, setNewServiceId] = useState("");
-  const [newDateStr, setNewDateStr] = useState(
-    new Date().toISOString().split("T")[0]
-  );
+  // CAMBIO: arranca vacío; se completa con la fecha de hoy al abrir el modal
+  const [newDateStr, setNewDateStr] = useState("");
   const [newSlots, setNewSlots] = useState<TimeSlot[]>([]);
   const [newStartTime, setNewStartTime] = useState("");
   const [newClientName, setNewClientName] = useState("");
@@ -137,12 +136,14 @@ export function AgendaBoard({
 
   const openNewBookingModal = () => {
     const firstSvc = currentOrg.services[0];
-    const today = new Date().toISOString().split("T")[0];
+    // CAMBIO: hoy según la zona horaria de Argentina (antes usaba UTC)
+    const today = todayInTimeZone();
     setCreateError(null);
     setNewClientName("");
     setNewClientPhone("");
     setNewNotes("");
     setNewStartTime("");
+    setNewSlots([]);
     setNewDateStr(today);
     setNewServiceId(firstSvc?.id ?? "");
     setCreateOpen(true);
@@ -173,6 +174,18 @@ export function AgendaBoard({
 
       if (res.error) {
         setCreateError(res.error);
+        // NUEVO: el horario elegido ya no sirve; se vuelve a pedir la lista real
+        setNewStartTime("");
+        const svc = currentOrg.services.find((s) => s.id === newServiceId);
+        if (svc) {
+          setNewSlots(
+            await fetchAvailableSlotsAction(
+              currentOrg.id,
+              newDateStr,
+              svc.durationMinutes
+            )
+          );
+        }
         return;
       }
 
@@ -496,6 +509,8 @@ export function AgendaBoard({
                   <input
                     type="date"
                     required
+                    // CAMBIO: no se pueden elegir días pasados (hoy en Argentina)
+                    min={todayInTimeZone()}
                     value={newDateStr}
                     onChange={(e) => {
                       const nextDate = e.target.value;
@@ -512,6 +527,15 @@ export function AgendaBoard({
                 <label className="text-xs font-medium text-neutral-600">
                   Horario disponible
                 </label>
+
+                {/* NUEVO: aviso cuando no hay horarios para esa fecha */}
+                {newSlots.length === 0 && !isPending && (
+                  <p className="rounded-xl border border-dashed border-neutral-200 px-3 py-4 text-center text-xs text-neutral-500">
+                    No hay horarios disponibles para esa fecha. Probá con otro
+                    día o con otro servicio.
+                  </p>
+                )}
+
                 <div className="grid grid-cols-4 gap-1.5 max-h-32 overflow-y-auto p-1">
                   {newSlots.map((slot) => {
                     const active = newStartTime === slot.startTime;
@@ -572,7 +596,9 @@ export function AgendaBoard({
               />
 
               {createError && (
-                <p className="text-xs text-red-600 font-medium">{createError}</p>
+                <p className="text-xs text-red-600 font-medium" role="alert">
+                  {createError}
+                </p>
               )}
 
               <div className="flex justify-end gap-2 pt-2">
