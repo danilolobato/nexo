@@ -3,10 +3,14 @@ import Link from "next/link";
 import { ArrowRight, CalendarCheck2, Layers, SlidersHorizontal } from "lucide-react";
 import { db } from "@/lib/db";
 import { getAvailableSlots } from "@/lib/availability";
+import { todayInTimeZone } from "@/lib/utils";
 import {
   InteractivePlayground,
   type DemoOrganization,
 } from "@/components/landing/interactive-playground";
+
+// La fecha de "hoy" se calcula en cada visita, no una sola vez en el deploy
+export const dynamic = "force-dynamic";
 
 async function PlaygroundLoader() {
   const organizations = await db.organization.findMany({
@@ -19,7 +23,8 @@ async function PlaygroundLoader() {
     orderBy: { createdAt: "asc" },
   });
 
-  const todayStr = new Date().toISOString().split("T")[0];
+  // Hoy según la zona horaria del negocio (no en UTC)
+  const todayStr = todayInTimeZone();
 
   const demoOrgs: DemoOrganization[] = await Promise.all(
     organizations.map(async (org) => {

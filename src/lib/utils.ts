@@ -23,3 +23,29 @@ export function minutesToTime(totalMinutes: number): string {
   const minutes = totalMinutes % 60;
   return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
 }
+
+export const APP_TIME_ZONE = "America/Argentina/Buenos_Aires";
+
+// Fecha de hoy como "YYYY-MM-DD" en la zona indicada, sin importar dónde corra el servidor
+export function todayInTimeZone(timeZone: string = APP_TIME_ZONE): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
+// Minutos transcurridos desde la medianoche en esa zona (ej. 18:30 → 1110)
+export function currentMinutesInTimeZone(timeZone: string = APP_TIME_ZONE): number {
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    timeZone,
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(new Date());
+
+  const hour = Number(parts.find((p) => p.type === "hour")?.value ?? 0);
+  const minute = Number(parts.find((p) => p.type === "minute")?.value ?? 0);
+  return hour * 60 + minute;
+}
